@@ -3,11 +3,13 @@ set -euo pipefail
 dry=false
 uninstall=false
 inbox=''
+downloads=''
 while (($#)); do
   case "$1" in
     --dry-run) dry=true ;;
     --uninstall) uninstall=true ;;
     --inbox) inbox="$2"; shift ;;
+    --downloads-dir) downloads="$2"; shift ;;
     *) echo "无法识别的选项：$1" >&2; exit 1 ;;
   esac
   shift
@@ -37,11 +39,22 @@ if [[ -z "$inbox" ]]; then
   if ! inbox=$(osascript -e 'POSIX path of (choose folder with prompt "请选择你要存放字幕的文件夹")'); then
     say '已取消，没有做任何改动。'; exit 0
   fi
+  if [[ -z "$downloads" ]]; then
+    say '请再选一次浏览器的下载文件夹。打开 Chrome 或 Edge 的「设置 → 下载」，按里面显示的位置选择。'
+    if ! downloads=$(osascript -e 'POSIX path of (choose folder with prompt "请选择浏览器设置中显示的下载文件夹")'); then
+      say '已取消，没有做任何改动。'; exit 0
+    fi
+  fi
 fi
-say "   已选择：$inbox"
+say "   字幕存放文件夹：$inbox"
+if [[ -n "$downloads" ]]; then
+  say "   浏览器下载文件夹：$downloads"
+fi
 src="$(cd "$(dirname "$0")" && pwd)/inbox_mover.py"
 target="$state_dir/inbox_mover.py"
 config="$state_dir/config.json"
+config_args=(--config "$config" --set-inbox "$inbox")
+if [[ -n "$downloads" ]]; then config_args+=(--downloads-dir "$downloads"); fi
 config_msg='③ 保存设置……完成'
 agent_msg='④ 设置开机自动在后台运行……完成'
 if [[ -f "$config" ]]; then config_msg='③ 更新设置……完成'; agent_msg='④ 重启后台搬运……完成'; fi
@@ -54,20 +67,19 @@ sys.stdout.buffer.write(plistlib.dumps(dict(Label=label, ProgramArguments=[pytho
 PY
 }
 if "$dry"; then
-  "$py" -B - "$src" "$config" "$inbox" <<'PY' | sed 's/^/[试运行] /'
+  "$py" -B - "$src" "$config" "$inbox" "$downloads" <<'PY' | sed 's/^/[试运行] /'
 import json, sys
 from pathlib import Path
-from dataclasses import asdict, replace
+from dataclasses import asdict
 sys.path.insert(0, str(Path(sys.argv[1]).parent))
-from inbox_mover import MoverConfig, default_staging_dir, load_config
-cfg = Path(sys.argv[2])
-data = replace(load_config(cfg), inbox_dir=sys.argv[3]) if cfg.exists() else MoverConfig(default_staging_dir(), sys.argv[3])
+from inbox_mover import inbox_settings
+data = inbox_settings(Path(sys.argv[2]), sys.argv[3], sys.argv[4] or None)
 print(json.dumps(asdict(data), ensure_ascii=False, default=str, indent=2))
 PY
   render_plist | sed 's/^/[试运行] /'
 else
   mkdir -p "$state_dir" "$agents_dir"
-  "$py" "$src" --config "$config" --set-inbox "$inbox"
+  "$py" "$src" "${config_args[@]}"
   tmp_script=$(mktemp "$state_dir/.mover.XXXXXX")
   tmp_plist=$(mktemp "$agents_dir/.echo-plist.XXXXXX")
   trap 'rm -f -- "$tmp_script" "$tmp_plist"' EXIT

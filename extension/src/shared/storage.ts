@@ -1,5 +1,5 @@
 import type { Area } from './browser';
-import type { CourseRecord, DiscoveredCourse, InboxSyncSettings, InboxSyncStorage, LastErrorCode, RuntimeSessionState, SyncedLectureRecord } from './types';
+import type { CourseRecord, DiscoveredCourse, InboxSyncSettings, InboxSyncStorage, LastErrorCode, RuntimeSessionState, SaveMode, SyncedLectureRecord } from './types';
 
 export const defaults: InboxSyncSettings = {autoSyncEnabled:true, cooldownMinutes:360, preferredFormat:'txt', mode:'staging', dryRun:false};
 const localKey = 'echoInboxSyncState', runtimeKey = 'echoInboxRuntime';
@@ -20,9 +20,15 @@ export class Store {
     const data = (await this.areas.local.get(localKey))[localKey] as Partial<InboxSyncStorage> | undefined;
     const courses: Record<string, CourseRecord> = Object.create(null);
     for (const [id, course] of Object.entries(data?.courses ?? {})) {
-      courses[id] = Object.assign({enabled:true, syncedLectures:{}, pendingRetries:{}}, course);
+      const current = Object.assign({enabled:true, syncedLectures:{}, stagedLectures:{}, pendingRetries:{}}, course);
+      if (data?.schemaVersion !== 2) {
+        // Version 1 kept only a basename. Its download destination cannot be recovered.
+        current.stagedLectures = {...current.syncedLectures, ...current.stagedLectures};
+        current.syncedLectures = {};
+      }
+      courses[id] = current;
     }
-    return {...data, schemaVersion:1, settings:{...defaults, ...data?.settings}, courses};
+    return {...data, schemaVersion:2, settings:{...defaults, ...data?.settings}, courses};
   }
   async runtime(): Promise<RuntimeSessionState> {
     const value = (await this.areas.session.get(runtimeKey))[runtimeKey] as Partial<RuntimeSessionState>;
@@ -48,13 +54,19 @@ export class Store {
   upsertDiscoveredCourses(rows: DiscoveredCourse[]) {
     return this.edit(s => { for (const row of rows) {
       const prior = s.courses[row.courseId];
-      s.courses[row.courseId] = {...{enabled:true, syncedLectures:{}, pendingRetries:{}}, ...prior, ...row};
+      s.courses[row.courseId] = {...{enabled:true, syncedLectures:{}, stagedLectures:{}, pendingRetries:{}}, ...prior, ...row};
     } });
   }
-  markLectureSynced(id: string, key: string, record: SyncedLectureRecord) {
+  markLectureSynced(id: string, key: string, record: SyncedLectureRecord, mode: SaveMode = 'direct') {
     return this.edit(s => {
-      s.courses[id].syncedLectures[key] = record;
-      delete s.courses[id].pendingRetries[key];
+      const course = s.courses[id];
+      if (mode === 'direct') {
+        course.syncedLectures[key] = record;
+        delete course.stagedLectures[key];
+      } else if (!Object.hasOwn(course.syncedLectures, key)) {
+        course.stagedLectures[key] = record;
+      }
+      delete course.pendingRetries[key];
     });
   }
   markLecturePendingRetry(id: string, key: string, now: number) {

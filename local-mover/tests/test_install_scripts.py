@@ -32,6 +32,44 @@ def test_windows_installer_contract():
     for text in ("-Uninstall","FolderBrowserDialog","按回车键关闭窗口。","--set-inbox","EchoInboxSyncMover",
                  "pythonw.exe","Register-ScheduledTask","GetFolderPath('Startup')","finally"):
         assert text in script
+    for text in ("$DownloadsDir = Select-Folder", "if (!$DownloadsDir) { Say '已取消", "'--downloads-dir', $DownloadsDir",
+                 "& $python $source @configArgs"):
+        assert text in script
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash installer")
+@pytest.mark.parametrize("cancel_downloads", [False, True])
+def test_mac_interactive_browser_download_choice(tmp_path, cancel_downloads):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    # Drive the normal two-dialog path and avoid calling either Finder or launchctl.
+    dialog = tools / "osascript"
+    dialog.write_text("""#!/bin/sh
+case "$2" in
+    *存放字幕*) echo "$TEST_INBOX" ;;
+    *浏览器设置*) [ "$CANCEL_DOWNLOADS" = 0 ] || exit 1
+                echo "$TEST_DOWNLOADS" ;;
+    *) exit 2 ;;
+esac
+""")
+    dialog.chmod(0o755)
+    state = tmp_path / "设置"
+    agents = tmp_path / "开机"
+    downloads = tmp_path / "浏览器 下载"
+    inbox = tmp_path / "字幕 归档"
+    env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
+               ECHO_INBOX_SYNC_HOME=str(state), ECHO_INBOX_LAUNCH_AGENTS_DIR=str(agents),
+               TEST_INBOX=str(inbox), TEST_DOWNLOADS=str(downloads), CANCEL_DOWNLOADS=str(int(cancel_downloads)))
+    run = subprocess.run(["bash", MOVER/"choose_inbox_and_install.sh", "--dry-run"], env=env,
+                         check=True, capture_output=True, text=True)
+    output = "\n".join(line.removeprefix("[试运行] ") for line in run.stdout.splitlines())
+    if cancel_downloads:
+        assert "已取消" in output and "<plist" not in output
+    else:
+        config, _ = json.JSONDecoder().raw_decode(output[output.index("{"):])
+        assert config["staging_dir"] == str(downloads / "_echo_inbox_staging")
+        assert config["inbox_dir"] == str(inbox)
+    assert not state.exists() and not agents.exists()
 
 
 def test_delivery_xhigh():

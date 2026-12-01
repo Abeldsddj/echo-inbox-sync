@@ -134,3 +134,32 @@ def test_permission_error_retries(cfg, monkeypatch, caplog):
     m.run_daemon(cfg, stop)
     assert stop.delays == [30, cfg.poll_interval_sec]
     assert "30 秒后重试" in caplog.text and "private-file-content" not in caplog.text
+
+
+def test_custom_browser_downloads_and_permission_recovery(tmp_path, monkeypatch):
+    downloads = tmp_path / "浏览器 下载"
+    inbox = tmp_path / "我的字幕"
+    config_file = tmp_path / "设置" / "config.json"
+    args = ["--config", str(config_file)]
+    m.save_config(config_file, m.MoverConfig(tmp_path / "Downloads" / "_echo_inbox_staging",
+                                            inbox, clean_vtt_conf=False, stability_wait_sec=0))
+    assert m.main(args + ["--set-inbox", str(inbox), "--downloads-dir", str(downloads)]) == 0
+    cfg = m.load_config(config_file)
+    assert cfg.staging_dir == downloads / "_echo_inbox_staging"
+    assert not cfg.clean_vtt_conf
+    source = staged(cfg)
+    original = source.read_bytes()
+    dest = inbox / "IS5540" / source.name
+    # A permission denial after the file has downloaded leaves it available for the next pass.
+    with monkeypatch.context() as denied:
+        def refuse_write(*args, **kwargs):
+            raise PermissionError("denied")
+        denied.setattr(m.tempfile, "NamedTemporaryFile", refuse_write)
+        assert m.main(args + ["--once"]) == 1
+    assert source.read_bytes() == original
+    assert not dest.exists()
+    assert m.main(args + ["--once"]) == 0
+    assert dest.read_bytes() == original
+    assert not source.exists()
+    assert m.main(args + ["--set-inbox", str(tmp_path / "新归档")]) == 0
+    assert m.load_config(config_file).staging_dir == cfg.staging_dir

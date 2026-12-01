@@ -1,8 +1,16 @@
-﻿param([string]$InboxDir, [switch]$Uninstall, [switch]$DryRun)
+﻿param([string]$InboxDir, [switch]$Uninstall, [switch]$DryRun, [string]$DownloadsDir)
 $ErrorActionPreference = 'Stop'
 $code = 0
 function Say([string]$message) {
     if ($DryRun) { Write-Host "[试运行] $message" } else { Write-Host $message }
+}
+function Select-Folder([string]$prompt) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    try {
+        $dialog.Description = $prompt
+        if ($dialog.ShowDialog() -eq 'OK') { return $dialog.SelectedPath }
+    } finally { $dialog.Dispose() }
 }
 function Configure-Mover {
     Say 'Echo 字幕归档 · 文件夹搬运设置'
@@ -35,23 +43,29 @@ function Configure-Mover {
     Say "① 检查 Python……已找到 Python ${version}（${python}）"
     if (!$InboxDir) {
         Say '② 请在弹出的窗口里选择你要存放字幕的文件夹……'
-        Add-Type -AssemblyName System.Windows.Forms
-        $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-        try {
-            if ($dialog.ShowDialog() -ne 'OK') { Say '已取消，没有做任何改动。'; return }
-            $InboxDir = $dialog.SelectedPath
-        } finally { $dialog.Dispose() }
+        $InboxDir = Select-Folder '请选择你要存放字幕的文件夹'
+        if (!$InboxDir) { Say '已取消，没有做任何改动。'; return }
+        if (!$DownloadsDir) {
+            Say '请再选一次浏览器的下载文件夹。打开 Chrome 或 Edge 的「设置 → 下载」，按里面显示的位置选择。'
+            $DownloadsDir = Select-Folder '请选择浏览器设置中显示的下载文件夹'
+            if (!$DownloadsDir) { Say '已取消，没有做任何改动。'; return }
+        }
     }
-    Say "   已选择：$InboxDir"
+    Say "   字幕存放文件夹：$InboxDir"
     $config = Join-Path $stateDir 'config.json'
     $target = Join-Path $stateDir 'inbox_mover.py'
     $pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
     $argsLine = '"' + $target + '" --config "' + $config + '"'
     $existing = Test-Path -LiteralPath $config
+    $configArgs = @('--config', $config, '--set-inbox', $InboxDir)
+    if ($DownloadsDir) {
+        Say "   浏览器下载文件夹：$DownloadsDir"
+        $configArgs += @('--downloads-dir', $DownloadsDir)
+    }
     if (!$DryRun) {
         if (!(Test-Path -LiteralPath $pythonw)) { throw '找不到 Python 的后台运行程序，请重新安装 Python。' }
         $source = Join-Path $PSScriptRoot 'inbox_mover.py'
-        & $python $source --config $config --set-inbox $InboxDir
+        & $python $source @configArgs
         if ($LASTEXITCODE -ne 0) { throw '保存存放文件夹设置失败。' }
         Copy-Item -LiteralPath $source -Destination $target -Force
         try {

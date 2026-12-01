@@ -40,8 +40,14 @@ export class Downloads {
       const pending = rt.pendingDownload;
       if (!pending || item.id === undefined) { reply(); return; }
       const local = await this.store.local();
-      const names = new Set(Object.values(local.courses).filter(c => c.courseCode === pending.courseCode)
-        .flatMap(c => Object.values(c.syncedLectures).map(rec => rec.filename.split('/').pop()!)));
+      const names = new Set<string>();
+      for (const course of Object.values(local.courses)) {
+        if (course.courseCode !== pending.courseCode) continue;
+        const records = {...course.stagedLectures, ...course.syncedLectures};
+        for (const [key, record] of Object.entries(records)) {
+          if (course.courseId !== pending.courseId || key !== pending.lectureKey) names.add(record.filename.split('/').pop()!);
+        }
+      }
       for (const download of Object.values(rt.activeDownloads)) {
         if (download.courseCode === pending.courseCode) names.add(download.filename.split('/').pop()!);
       }
@@ -69,7 +75,8 @@ export class Downloads {
       if (!ctx) return;
       const now = this.now(), filename = ctx.filename.split('/').pop()!;
       if (status === 'complete') await this.store.markLectureSynced(ctx.courseId, ctx.lectureKey,
-        {title:ctx.title, dateISO:ctx.dateISO, filename, syncedAt:now});
+        {title:ctx.title, dateISO:ctx.dateISO, filename, syncedAt:now},
+        ctx.filename.startsWith('inbox/') ? 'direct' : 'staging');
       else await this.store.setCourseError(ctx.courseId,'download_interrupted',now);
       await this.store.editRuntime(r => {
         delete r.activeDownloads[String(delta.id)];

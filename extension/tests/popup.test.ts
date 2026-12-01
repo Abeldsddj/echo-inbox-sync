@@ -11,11 +11,11 @@ const NOW = new Date(2026, 8, 1, 12, 0).getTime();
 const H = 3600000;
 function course(over: Partial<CourseRecord> = {}): CourseRecord {
   return {courseId: '1', courseCode: 'MGMT7250', courseName: 'Strategic Management Seminar 2026 S2', ltiUrl: '',
-    enabled: true, syncedLectures: {}, pendingRetries: {}, ...over};
+    enabled: true, syncedLectures: {}, stagedLectures: {}, pendingRetries: {}, ...over};
 }
 function state(over: Partial<PopupState> = {}, storage: Partial<PopupState['storage']> = {}): PopupState {
   return {ok: true, syncing: false, canvasTabOpen: true, ...over,
-    storage: {schemaVersion: 1, settings: {...defaults}, courses: {}, ...storage}};
+    storage: {schemaVersion: 2, settings: {...defaults}, courses: {}, ...storage}};
 }
 function handlers(): Handlers { return {updateSettings: vi.fn(), toggleCourse: vi.fn(), manualSync: vi.fn()}; }
 function root() { return new JSDOM('<div id="app"></div>').window.document.getElementById('app')!; }
@@ -71,6 +71,14 @@ describe('F1 status bar priority', () => {
 });
 
 describe('F2 course rows', () => {
+  test('completed staging downloads are labelled as downloaded until the destination is verified', () => {
+    const r = root();
+    const record = {dateISO:'2026-08-18', title:'S', filename:'f.txt', syncedAt:1};
+    renderPopup(r, state({}, {courses:{'1':course({stagedLectures:{a:record},syncedLectures:{b:record}})}}),
+      NOW, {expanded:new Set(), settingsOpen:false}, handlers());
+    expect(r.querySelector('.count')!.textContent).toBe('已下载 2 节');
+    expect(r.querySelector('.course')!.textContent).toContain('其中 1 节请到存放文件夹核对归档结果');
+  });
   test('third line: error beats retry, retry count, none', () => {
     expect(courseNote(course({pendingRetries: {a: 1, b: 2}, lastError: {code: 'timeout', at: 1}}))!.text)
       .toBe('⚠️ 上次失败：' + ERROR_TEXT.timeout);

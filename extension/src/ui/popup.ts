@@ -179,9 +179,12 @@ export function renderPopup(root: HTMLElement, state: PopupState, now: number, u
       const sw = toggle(doc, course.enabled, `检查 ${course.courseCode}`, v => h.toggleCourse(course.courseId, v));
       const body = el(doc, 'div', 'course-body');
       const first = el(doc, 'div', 'line1');
+      const directCount = Object.keys(course.syncedLectures).length;
+      const unconfirmedCount = Object.keys(course.stagedLectures).length;
       first.append(el(doc, 'strong', 'code', course.courseCode),
-        el(doc, 'span', 'count', `已归档 ${Object.keys(course.syncedLectures ?? {}).length} 节`));
+        el(doc, 'span', 'count', unconfirmedCount ? `已下载 ${directCount + unconfirmedCount} 节` : `已归档 ${directCount} 节`));
       body.append(first, el(doc, 'div', 'line2', courseSubline(course, now)));
+      if (unconfirmedCount) body.append(el(doc, 'div', 'line2', `其中 ${unconfirmedCount} 节请到存放文件夹核对归档结果。`));
       const note = courseNote(course);
       if (note) {
         const open = ui.expanded.has(course.courseId);

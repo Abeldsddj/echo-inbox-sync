@@ -1,7 +1,7 @@
 import type { Browser } from '../shared/browser';
 import { isCanvasUrl, isEchoUrl } from '../shared/hosts';
 import { Serial, Store } from '../shared/storage';
-import type { CourseRecord, DiscoveredLecture, ExportStatus, LastErrorCode, RuntimeSessionState } from '../shared/types';
+import type { CourseRecord, DiscoveredLecture, ExportStatus, LastErrorCode, RuntimeSessionState, SaveMode } from '../shared/types';
 import { assignJob, jobForTab } from './jobs';
 
 interface Dependencies {
@@ -13,11 +13,12 @@ interface Dependencies {
   wakeAt?: (deadline: number) => void;
   changed?: () => void;
 }
-export function incremental(course: CourseRecord, rows: DiscoveredLecture[], now: number) {
+export function incremental(course: CourseRecord, rows: DiscoveredLecture[], now: number, mode: SaveMode) {
   const seen = new Set<string>();
   return rows.filter(row => {
     if (!row.dateISO || !isEchoUrl(row.url) || seen.has(row.lectureKey) ||
-        Object.hasOwn(course.syncedLectures, row.lectureKey)) return false;
+        Object.hasOwn(course.syncedLectures, row.lectureKey) ||
+        (mode === 'staging' && Object.hasOwn(course.stagedLectures, row.lectureKey))) return false;
     seen.add(row.lectureKey);
     const retry = course.pendingRetries[row.lectureKey];
     return retry === undefined || now - retry >= 12 * 3600000;
@@ -161,7 +162,7 @@ export class ScanQueue {
       const [rt, local] = await Promise.all([this.store.runtime(), this.store.local()]);
       const course = local.courses[courseId];
       if (!course?.enabled) return [];
-      const rows = incremental(course, lectures, this.deps.now());
+      const rows = incremental(course, lectures, this.deps.now(), local.settings.mode);
       const job = jobForTab(rt,id);
       if (job?.kind === 'scan_list' && job.courseId === courseId) {
         await this.store.editRuntime(r => { r.remaining = rows; });

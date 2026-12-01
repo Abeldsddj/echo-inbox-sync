@@ -21,11 +21,12 @@ export interface CourseRecord {
   lastCheckedAt?: number;
   lastError?: { code: LastErrorCode; at: number }; // 成功检查一次后清除
   syncedLectures: Record<string, SyncedLectureRecord>;
+  stagedLectures: Record<string, SyncedLectureRecord>; // Download completed, final archive not confirmed.
   pendingRetries: Record<string, number>;         // lectureKey → 上次「无字幕」时间
 }
 
 export interface InboxSyncStorage {               // chrome.storage.local, key 'echoInboxSyncState'
-  schemaVersion: 1;
+  schemaVersion: 2;
   lastGlobalScanAt?: number;
   settings: InboxSyncSettings;
   courses: Record<string, CourseRecord>;

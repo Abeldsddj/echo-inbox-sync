@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import {beforeAll, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
-import {readFileSync,existsSync} from 'node:fs';
+import {readFileSync,existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {defaults} from '../src/shared/storage';
 
@@ -29,7 +30,7 @@ test('packaged popup loads its assets and renders the saved state', async () => 
 
   const sendMessage = vi.fn(async () => ({
     ok: true, syncing: false, canvasTabOpen: false,
-    storage: {schemaVersion: 1, courses: {}, settings: {...defaults, dryRun: true}},
+    storage: {schemaVersion: 2, courses: {}, settings: {...defaults, dryRun: true}},
   }));
   vi.stubGlobal('chrome', {runtime: {sendMessage, onMessage: {addListener: vi.fn()}}});
   try {
@@ -42,5 +43,31 @@ test('packaged popup loads its assets and renders the saved state', async () => 
     expect(sendMessage).toHaveBeenCalledWith({type: 'UPDATE_SETTINGS', patch: {dryRun: false}});
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+test('student install package contains the README load folder, popup assets and both mover installers', () => {
+  const unpacked = mkdtempSync(resolve(tmpdir(), 'echo-install-'));
+  try {
+    execFileSync(process.execPath, ['scripts/package-install.mjs', unpacked]);
+    const readme = readFileSync(resolve(unpacked, 'README.md'), 'utf8');
+    const loadFolder = readme.match(/加载已解压的扩展程序」.*?`([^`]+)`/)?.[1];
+    expect(loadFolder).toBe('extension/dist');
+    const root = resolve(unpacked, loadFolder!);
+    const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'));
+    for (const script of [manifest.background.service_worker, ...manifest.content_scripts.flatMap((s:any) => s.js)]) {
+      expect(readFileSync(resolve(root, script), 'utf8').length).toBeGreaterThan(0);
+    }
+    const popup = pathToFileURL(resolve(root, manifest.action.default_popup));
+    const html = new DOMParser().parseFromString(readFileSync(popup, 'utf8'), 'text/html');
+    for (const [selector, attr] of [['script[type=module]', 'src'], ['link[rel=stylesheet]', 'href']]) {
+      const ref = html.querySelector(selector)!.getAttribute(attr)!;
+      expect(readFileSync(new URL(ref, popup), 'utf8').length).toBeGreaterThan(0);
+    }
+    for (const file of ['choose_inbox_and_install.sh','choose_inbox_and_install.ps1','inbox_mover.py']) {
+      expect(existsSync(resolve(unpacked, 'local-mover', file))).toBe(true);
+    }
+  } finally {
+    rmSync(unpacked, {recursive:true, force:true});
   }
 });

@@ -67,8 +67,9 @@ test.each(['complete','interrupted'])('cold worker recovers download and handles
   expect((await sw.store.local()).courses['1'].syncedLectures.one).toBeUndefined();
   await cold.onChanged({id:7,state:{current:status}});
   const state = (await sw.store.local()).courses['1'];
-  if (status === 'complete') expect(state.syncedLectures.one.filename).toBe('2026-08-18_MGMT7250_Seminar.txt');
-  else { expect(state.syncedLectures.one).toBeUndefined(); expect(state.lastError?.code).toBe('download_interrupted'); }
+  expect(state.syncedLectures.one).toBeUndefined();
+  if (status === 'complete') expect(state.stagedLectures.one.filename).toBe('2026-08-18_MGMT7250_Seminar.txt');
+  else { expect(state.stagedLectures.one).toBeUndefined(); expect(state.lastError?.code).toBe('download_interrupted'); }
   expect(await sw.dispatch({type:'WAIT_DOWNLOAD_RESULT',token:reg.token,timeoutMs:0},echoSender)).toMatchObject({ok:true,status});
 });
 test('cold storage failure or stalled read releases download exactly once',async () => {
@@ -123,9 +124,51 @@ test('Canvas discovery through both official player downloads survives fresh pag
   expect(clickErrors).toEqual([]);
   expect(names).toEqual(['_echo_inbox_staging/MGMT7250/2026-08-18_MGMT7250_Seminar.txt',
     '_echo_inbox_staging/MGMT7250/2026-08-19_MGMT7250_Discussion.txt']);
-  const archived = (await worker.store.local()).courses['1'];
-  expect(Object.keys(archived.syncedLectures)).toHaveLength(2);
-  expect(archived.lastError).toBeUndefined();
+  const downloaded = (await worker.store.local()).courses['1'];
+  expect(Object.keys(downloaded.stagedLectures)).toHaveLength(2);
+  expect(downloaded.syncedLectures).toEqual({});
+  expect(downloaded.lastError).toBeUndefined();
   expect(api.tabs.remove.mock.calls).toEqual([[100]]);
   expect((await worker.store.runtime()).managedTabIds).toEqual([]);
+});
+
+test('staged completion survives restart and a mode change, manual direct sync recovers it exactly once', async () => {
+  const {api, sw, popup} = await setup();
+  await sw.store.upsertDiscoveredCourses([course()]);
+  const start = () => popup({type:'TRIGGER_MANUAL_SYNC'});
+  async function discover() {
+    const id = (await sw.store.runtime()).activeTask!.tabId;
+    const sender = {...echoSender, tab:{id}};
+    const found = await sw.dispatch({type:'LECTURES_FOUND',courseId:'1',lectures:[lecture()]},sender);
+    return {id, sender, found};
+  }
+  async function download(downloadId:number, changeTo:'direct'|'staging', expectedRoot:string) {
+    const {sender,found} = await discover();
+    expect(found.toExport).toEqual([lecture()]);
+    expect(await sw.dispatch({type:'REGISTER_PENDING_DOWNLOAD',courseId:'1',lectureKey:'one',
+      dateISO:'2026-08-18',title:'Seminar',ext:'txt'},sender)).toMatchObject({ok:true});
+    const cold = new Downloads(new Store(api.storage),() => 1001,() => {});
+    expect(await suggested(cold,{id:downloadId,url:'https://echo360.org/file',filename:'example-transcript.txt'}))
+      .toEqual([{filename:expectedRoot+'/MGMT7250/2026-08-18_MGMT7250_Seminar.txt',conflictAction:'uniquify'}]);
+    await popup({type:'UPDATE_SETTINGS',patch:{mode:changeTo}});
+    await new Downloads(new Store(api.storage),() => 1002,() => {}).onChanged({id:downloadId,state:{current:'complete'}});
+    await sw.dispatch({type:'EXPORT_RESULT',courseId:'1',lectureKey:'one',status:'downloaded'},sender);
+  }
+  await start();
+  await download(7,'direct','_echo_inbox_staging');
+  const state = (await popup({type:'GET_POPUP_STATE'})).storage.courses['1'];
+  expect(state.syncedLectures).toEqual({});
+  expect(Object.keys(state.stagedLectures)).toEqual(['one']);
+  await popup({type:'UPDATE_SETTINGS',patch:{mode:'staging'}});
+  await start();
+  expect((await discover()).found.toExport).toEqual([]);
+  await popup({type:'UPDATE_SETTINGS',patch:{mode:'direct'}});
+  await start();
+  await download(8,'staging','inbox');
+  const recovered = (await sw.store.local()).courses['1'];
+  expect(recovered.syncedLectures.one.filename).toBe('2026-08-18_MGMT7250_Seminar.txt');
+  expect(recovered.stagedLectures).toEqual({});
+  await popup({type:'UPDATE_SETTINGS',patch:{mode:'direct'}});
+  await start();
+  expect((await discover()).found.toExport).toEqual([]);
 });

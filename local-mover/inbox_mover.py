@@ -1,7 +1,7 @@
 """Archive stable official transcript downloads using only the standard library."""
 import argparse
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import logging
@@ -24,8 +24,9 @@ def default_config_path():
     return Path(os.environ.get("ECHO_INBOX_SYNC_HOME", Path.home() / ".echo_inbox_sync")) / "config.json"
 
 
-def default_staging_dir():
-    return Path.home() / "Downloads" / "_echo_inbox_staging"
+def default_staging_dir(downloads_dir=None):
+    downloads = Path(downloads_dir) if downloads_dir is not None else Path.home() / "Downloads"
+    return downloads / "_echo_inbox_staging"
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,14 @@ class MoverConfig:
 
 def load_config(path):
     return MoverConfig(**json.loads(Path(path).read_text(encoding="utf-8-sig")))
+
+
+def inbox_settings(config_path, inbox_dir, downloads_dir=None):
+    if not config_path.exists():
+        return MoverConfig(default_staging_dir(downloads_dir), inbox_dir)
+    current = load_config(config_path)
+    staging = current.staging_dir if downloads_dir is None else default_staging_dir(downloads_dir)
+    return replace(current, inbox_dir=inbox_dir, staging_dir=staging)
 
 
 def save_config(path, config):
@@ -251,13 +260,14 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=default_config_path())
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--set-inbox", type=Path)
+    parser.add_argument("--downloads-dir", type=Path, help="浏览器下载设置中显示的文件夹")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
+    if args.downloads_dir and not args.set_inbox:
+        parser.error("--downloads-dir 需与 --set-inbox 一起使用")
     try:
         if args.set_inbox:
-            config = (load_config(args.config) if args.config.exists()
-                      else MoverConfig(default_staging_dir(), args.set_inbox))
-            config = MoverConfig(**{**asdict(config), "inbox_dir": args.set_inbox})
+            config = inbox_settings(args.config, args.set_inbox, args.downloads_dir)
             save_config(args.config, config)
             print(f"存放文件夹已设为：{config.inbox_dir}")
             return 0
