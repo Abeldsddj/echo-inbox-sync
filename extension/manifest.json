@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Echo 字幕归档",
+  "version": "0.1.0",
+  "permissions": [
+    "storage",
+    "downloads",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.instructure.com/*",
+    "https://canvas.anu.edu.au/*",
+    "https://echo360.net.au/*",
+    "https://*.echo360.net.au/*",
+    "https://echo360.org/*",
+    "https://*.echo360.org/*"
+  ],
+  "background": {
+    "service_worker": "service_worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.instructure.com/*",
+        "https://canvas.anu.edu.au/*"
+      ],
+      "js": [
+        "canvas_bridge.js"
+      ],
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://echo360.net.au/*",
+        "https://*.echo360.net.au/*",
+        "https://echo360.org/*",
+        "https://*.echo360.org/*"
+      ],
+      "js": [
+        "echo_worker.js"
+      ],
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "src/ui/popup.html"
+  }
+}

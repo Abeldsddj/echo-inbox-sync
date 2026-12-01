@@ -1,0 +1,7 @@
+{
+  "staging_dir": "~/Downloads/_echo_inbox_staging",
+  "inbox_dir": "~/Documents/inbox",
+  "clean_vtt_conf": true,
+  "poll_interval_sec": 3,
+  "stability_wait_sec": 0.5
+}

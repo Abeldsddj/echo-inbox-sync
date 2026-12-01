@@ -1,0 +1,30 @@
+name: Student install package
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and check the installable extension
+        working-directory: extension
+        run: |
+          npm ci
+          npm run build
+          npm test -- tests/manifest.test.ts
+      - name: Assemble the install folder
+        run: node extension/scripts/package-install.mjs "$RUNNER_TEMP/echo-inbox-sync"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-inbox-sync-install
+          path: ${{ runner.temp }}/echo-inbox-sync/
+          if-no-files-found: error
