@@ -5,7 +5,7 @@
   "review": {
     "points": "AGENTS.md",
     "status": "agent-review",
-    "xhigh": ["extension/src/shared/safety_guard.ts", "extension/src/background/**"],
+    "xhigh": ["extension/src/shared/safety_guard.ts", "extension/src/background/**", "extension/src/content/echo_dom.ts", "local-mover/inbox_mover.py"],
     "trusted": [243290082]
   }
 }
