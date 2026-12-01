@@ -1,0 +1,47 @@
+name: check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test extension (Node/TS)
+        run: |
+          if [ ! -f extension/package.json ]; then
+            echo "extension 尚未初始化，跳过 Node 测试。"
+            exit 0
+          fi
+          cd extension
+          npm ci || npm install
+          npm test
+          npm run build
+      - name: Test local-mover (Python)
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          if [ ! -d local-mover ] && [ ! -d tests ]; then
+            echo "Python 测试尚未初始化，跳过。"
+            exit 0
+          fi
+          python -m pip install --upgrade pip pytest
+          python -m pytest -q

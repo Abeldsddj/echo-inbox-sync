@@ -1,0 +1,11 @@
+{
+  "repo": "Abeldsddj/echo-inbox-sync",
+  "internal": ["docs/**/*.md", "AGENTS.md"],
+  "check": { "workflow": "check.yml", "job": "check" },
+  "review": {
+    "points": "AGENTS.md",
+    "status": "agent-review",
+    "xhigh": ["extension/src/shared/safety_guard.ts", "extension/src/background/**"],
+    "trusted": [243290082]
+  }
+}
